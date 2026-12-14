@@ -56,3 +56,5 @@ export const updateItem = (id, changes) =>
 export const deleteItem = (id) => request(`/items/${id}`, { method: 'DELETE' });
 
 export const getHealth = () => request('/health');
+
+export const getInfo = () => request('/info');
