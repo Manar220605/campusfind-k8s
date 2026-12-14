@@ -1,0 +1,70 @@
+# Default values for the CampusFind chart.
+# Override on the command line:  helm upgrade --install cf ./helm/campusfind --set backend.replicas=5
+# or with a file:                helm upgrade --install cf ./helm/campusfind -f my-values.yaml
+
+# ---------- Frontend (React + nginx) ----------
+frontend:
+  image:
+    repository: 109140/campusfind-frontend
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  replicas: 3
+  service:
+    type: NodePort
+    port: 80
+    nodePort: 30081        # empty = let Kubernetes choose
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
+# ---------- Backend (Express API) ----------
+backend:
+  image:
+    repository: 109140/campusfind-backend
+    tag: "1.0"
+    pullPolicy: IfNotPresent
+  replicas: 3
+  service:
+    type: ClusterIP
+    port: 5000
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+# ---------- Database (MySQL) ----------
+mysql:
+  image:
+    repository: mysql
+    tag: "8.4"
+  service:
+    port: 3306
+  persistence:
+    size: 1Gi
+    storageClass: ""       # empty = cluster default (minikube: standard, K3s: local-path)
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+# ---------- Ingress ----------
+ingress:
+  enabled: true
+  className: ""            # empty = default controller (minikube: nginx, K3s: traefik)
+  host: campusfind-helm.local
+
+# ---------- Application configuration (-> ConfigMap -> env vars) ----------
+config:
+  APP_ENV: "helm"
+  WELCOME_MESSAGE: "Welcome to CampusFind - deployed with Helm"
+  DB_NAME: "campusfind"
+
+# Extra plain environment variables for the backend
+extraEnv:
+  NODE_ENV: "production"
+
+# ---------- Secrets (-> Secret -> env vars) ----------
+# Do NOT put real passwords here. Pass them at install time:
+#   helm upgrade --install cf ./helm/campusfind --set secret.dbPassword=... --set secret.rootPassword=...
+secret:
+  dbUser: "campusfind_user"
+  dbPassword: ""
+  rootPassword: ""
