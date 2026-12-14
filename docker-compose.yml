@@ -1,0 +1,84 @@
+# CampusFind - three services: frontend (nginx), backend (Express), db (MySQL).
+# Settings come from the ".env" file next to this file (copy .env.example).
+#
+#   docker compose up -d --build     build the images and start everything
+#   docker compose push              push the images to Docker Hub
+#   docker compose down              stop (data stays in the db_data volume)
+name: campusfind-a3
+
+services:
+  # ---------- Database ----------
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-campusfind}
+      MYSQL_USER: ${DB_USER:?Set DB_USER in .env}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/mysql                     # persistent storage
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./backend/db/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    networks: [backend-net]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    # No "ports:" on purpose - only the backend can reach MySQL.
+
+  # ---------- Backend (REST API) ----------
+  backend:
+    build:
+      context: ./backend
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0}
+    image: ${DOCKERHUB_USER:-109140}/campusfind-backend:${APP_VERSION:-1.0}
+    restart: unless-stopped
+    environment:
+      PORT: 5000
+      DB_HOST: db            # service name of the database container (Docker DNS)
+      DB_PORT: 3306
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME:-campusfind}
+      APP_ENV: docker-compose
+      WELCOME_MESSAGE: ${WELCOME_MESSAGE:-}
+    networks: [backend-net, frontend-net]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5000/api/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---------- Frontend (React build + nginx) ----------
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0}
+    image: ${DOCKERHUB_USER:-109140}/campusfind-frontend:${APP_VERSION:-1.0}
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: backend  # nginx forwards /api/* to this service
+      BACKEND_PORT: 5000
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"   # http://localhost:8080
+    networks: [frontend-net]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+# Two networks: the frontend can reach the backend, but never the database.
+networks:
+  frontend-net:
+  backend-net:
+
+volumes:
+  db_data:
