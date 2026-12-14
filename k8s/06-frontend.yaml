@@ -1,0 +1,56 @@
+# ---------- Frontend: React build served by nginx (3 replicas) ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: m2-project
+  labels: { app: frontend, tier: web }
+  annotations:
+    kubernetes.io/change-cause: "initial deploy: campusfind-frontend:1.0"
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels: { app: frontend }
+  template:
+    metadata:
+      labels: { app: frontend, tier: web }
+    spec:
+      containers:
+        - name: frontend
+          image: 109140/campusfind-frontend:1.0
+          ports:
+            - containerPort: 80
+          env:                     # where nginx forwards /api (from the ConfigMap)
+            - name: BACKEND_HOST
+              valueFrom: { configMapKeyRef: { name: campusfind-config, key: BACKEND_HOST } }
+            - name: BACKEND_PORT
+              valueFrom: { configMapKeyRef: { name: campusfind-config, key: BACKEND_PORT } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: m2-project
+spec:
+  type: NodePort             # used by the Ingress, and also reachable on <node-ip>:30080
+  selector: { app: frontend }
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080
