@@ -1,0 +1,7 @@
+# Every CampusFind resource lives in its own namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: m2-project
+  labels:
+    app.kubernetes.io/part-of: campusfind

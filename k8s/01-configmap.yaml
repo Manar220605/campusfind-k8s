@@ -1,0 +1,16 @@
+# Non-secret settings, injected into the Pods as environment variables.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: campusfind-config
+  namespace: m2-project
+data:
+  APP_ENV: "kubernetes"
+  WELCOME_MESSAGE: "Welcome to CampusFind - running on Kubernetes"
+  # backend -> database
+  DB_HOST: "mysql"          # name of the MySQL Service (cluster DNS)
+  DB_PORT: "3306"
+  DB_NAME: "campusfind"
+  # frontend (nginx) -> backend
+  BACKEND_HOST: "backend"   # name of the backend Service
+  BACKEND_PORT: "5000"
