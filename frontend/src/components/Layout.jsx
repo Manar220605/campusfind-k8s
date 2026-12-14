@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import Icon from './Icon';
+import DeployInfo from './DeployInfo';
 
 const NAV_LINKS = [
   { to: '/', label: 'Dashboard', icon: 'home', end: true },
@@ -62,6 +63,7 @@ export default function Layout() {
       </aside>
 
       <main className="content">
+        <DeployInfo />
         <Outlet />
       </main>
     </div>

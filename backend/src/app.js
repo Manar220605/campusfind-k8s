@@ -3,6 +3,7 @@ const express = require('express');
 const pool = require('./config/db');
 const itemsRouter = require('./routes/items');
 const healthRouter = require('./routes/health');
+const infoRouter = require('./routes/info');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -10,6 +11,7 @@ const app = express();
 app.use(express.json());
 
 app.use('/api/health', healthRouter);
+app.use('/api/info', infoRouter);
 app.use('/api/items', itemsRouter);
 
 app.use('/api', notFound);

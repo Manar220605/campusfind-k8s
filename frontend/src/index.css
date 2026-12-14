@@ -166,6 +166,29 @@ a {
   opacity: 0.6;
 }
 
+/* ---------- Deployment info bar (Kubernetes demo) ---------- */
+
+.deploy-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.85rem;
+}
+
+.deploy-info code {
+  font-weight: 600;
+}
+
+.deploy-message {
+  width: 100%;
+}
+
 /* ---------- Page header ---------- */
 
 .page-header {
