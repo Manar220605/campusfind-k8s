@@ -1,0 +1,18 @@
+CampusFind {{ .Values.frontend.image.tag }} is deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Check it:
+  kubectl get all,ingress,pvc -n {{ .Release.Namespace }}
+  helm status {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+Open it:
+{{- if .Values.ingress.enabled }}
+  http://{{ .Values.ingress.host }}
+  (add "<ingress-ip>  {{ .Values.ingress.host }}" to your hosts file;
+   minikube on Windows: run "minikube tunnel" and use 127.0.0.1)
+{{- end }}
+{{- if eq .Values.frontend.service.type "NodePort" }}
+  http://<node-ip>:{{ .Values.frontend.service.nodePort }}      (minikube: minikube service {{ include "campusfind.fullname" . }}-frontend -n {{ .Release.Namespace }})
+{{- end }}
+  kubectl port-forward svc/{{ include "campusfind.fullname" . }}-frontend 8081:{{ .Values.frontend.service.port }} -n {{ .Release.Namespace }}   -> http://localhost:8081
+
+Replicas: frontend={{ .Values.frontend.replicas }}, backend={{ .Values.backend.replicas }}
