@@ -19,6 +19,10 @@ spec:
       labels:
         {{- include "campusfind.selector" (dict "ctx" . "component" "mysql") | nindent 8 }}
     spec:
+      securityContext:            # run as the image's "mysql" user, not root
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
       containers:
         - name: mysql
           image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
@@ -40,11 +44,14 @@ spec:
             exec:
               command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
             initialDelaySeconds: 15
-            periodSeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
           livenessProbe:
             tcpSocket: { port: 3306 }
-            initialDelaySeconds: 60
-            periodSeconds: 10
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             {{- toYaml .Values.mysql.resources | nindent 12 }}
       volumes:

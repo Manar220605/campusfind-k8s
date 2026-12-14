@@ -28,6 +28,13 @@ spec:
     metadata:
       labels: { app: mysql, tier: database }
     spec:
+      # Run MySQL directly as the unprivileged "mysql" user (uid 999 in the image).
+      # More secure than root, and the image then skips its "gosu" user switch,
+      # which hung with 100% CPU on K3s.
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
       containers:
         - name: mysql
           image: mysql:8.4
@@ -52,11 +59,14 @@ spec:
             exec:
               command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
             initialDelaySeconds: 15
-            periodSeconds: 5
-          livenessProbe:
-            tcpSocket: { port: 3306 }
-            initialDelaySeconds: 60
             periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:             # generous: the first start initialises the database
+            tcpSocket: { port: 3306 }
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests: { cpu: 100m, memory: 384Mi }
             limits: { cpu: "1", memory: 1Gi }
