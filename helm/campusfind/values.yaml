@@ -6,7 +6,7 @@
 frontend:
   image:
     repository: 109140/campusfind-frontend
-    tag: "1.0"
+    tag: "1.1"
     pullPolicy: IfNotPresent
   replicas: 3
   service:
@@ -21,7 +21,7 @@ frontend:
 backend:
   image:
     repository: 109140/campusfind-backend
-    tag: "1.0"
+    tag: "1.1"
     pullPolicy: IfNotPresent
   replicas: 3
   service:
