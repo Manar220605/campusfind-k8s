@@ -6,7 +6,7 @@ metadata:
   namespace: m2-project
   labels: { app: frontend, tier: web }
   annotations:
-    kubernetes.io/change-cause: "initial deploy: campusfind-frontend:1.0"
+    kubernetes.io/change-cause: "campusfind-frontend:1.1"
 spec:
   replicas: 3
   revisionHistoryLimit: 10
@@ -23,7 +23,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: 109140/campusfind-frontend:1.0
+          image: 109140/campusfind-frontend:1.1
           ports:
             - containerPort: 80
           env:                     # where nginx forwards /api (from the ConfigMap)

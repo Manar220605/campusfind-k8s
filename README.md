@@ -5,8 +5,8 @@ through the whole DevOps lifecycle: Git → Docker → Kubernetes (minikube) →
 
 | Layer    | Technology                          | Image                              |
 | -------- | ----------------------------------- | ---------------------------------- |
-| Frontend | React 19 + Vite, served by nginx    | `109140/campusfind-frontend:1.0`   |
-| Backend  | Node.js 22 + Express 5 (REST API)   | `109140/campusfind-backend:1.0`    |
+| Frontend | React 19 + Vite, served by nginx    | `109140/campusfind-frontend:1.1`   |
+| Backend  | Node.js 22 + Express 5 (REST API)   | `109140/campusfind-backend:1.1`    |
 | Database | MySQL 8.4                           | `mysql:8.4`                        |
 
 ```
@@ -72,7 +72,7 @@ start http://localhost:8080
 
 ```powershell
 docker login                                      # Docker Hub account 109140
-docker compose push                               # pushes :1.0
+docker compose push                               # pushes :1.1
 $env:APP_VERSION="2.0"; docker compose build; docker compose push   # 2.0 for the rolling-update demo
 Remove-Item Env:APP_VERSION
 ```
@@ -160,11 +160,11 @@ kubectl set image deployment/frontend frontend=109140/campusfind-frontend:2.0 -n
 kubectl annotate deployment/frontend kubernetes.io/change-cause="frontend 2.0" -n m2-project --overwrite
 kubectl rollout status deployment/frontend -n m2-project       # watch Pods being replaced one by one
 kubectl rollout history deployment/frontend -n m2-project
-kubectl rollout undo deployment/frontend -n m2-project         # back to 1.0
+kubectl rollout undo deployment/frontend -n m2-project         # back to 1.1
 kubectl rollout history deployment/frontend -n m2-project
 ```
 
-The status bar changes from `Frontend v1.0` to `Frontend v2.0` and back.
+The status bar changes from `Frontend v1.1` to `Frontend v2.0` and back.
 
 ## 8. K3s on Ubuntu (VirtualBox VM)
 
