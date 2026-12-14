@@ -1,0 +1,63 @@
+# ---------- Backend: Express REST API (3 replicas) ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: m2-project
+  labels: { app: backend, tier: api }
+  annotations:
+    kubernetes.io/change-cause: "initial deploy: campusfind-backend:1.0"
+spec:
+  replicas: 3
+  revisionHistoryLimit: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1      # at most 1 Pod down during an update
+      maxSurge: 1            # at most 1 extra Pod during an update
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend, tier: api }
+    spec:
+      containers:
+        - name: backend
+          image: 109140/campusfind-backend:1.0
+          ports:
+            - containerPort: 5000
+          # ConfigMap -> environment variables (all keys at once)
+          envFrom:
+            - configMapRef:
+                name: campusfind-config
+          env:
+            - name: PORT
+              value: "5000"
+            # Secret -> environment variables (one key at a time)
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: campusfind-secret, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: campusfind-secret, key: DB_PASSWORD } }
+          readinessProbe:          # receives traffic only when MySQL is reachable
+            httpGet: { path: /api/health, port: 5000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:           # restart the container if the process hangs
+            tcpSocket: { port: 5000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend              # nginx in the frontend forwards /api to "backend:5000"
+  namespace: m2-project
+spec:
+  type: ClusterIP
+  selector: { app: backend }
+  ports:
+    - port: 5000
+      targetPort: 5000
