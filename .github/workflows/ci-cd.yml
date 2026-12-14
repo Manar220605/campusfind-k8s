@@ -1,0 +1,141 @@
+# CampusFind CI/CD: build -> test on Kubernetes -> publish -> deploy
+#
+#  1. build-and-test  (every push and pull request)
+#       builds both images, starts a throw-away Kubernetes cluster (kind) inside
+#       the runner, installs the Helm chart and smoke-tests the API and website.
+#  2. publish         (push to main only)
+#       pushes the images to Docker Hub with two tags: the commit SHA and "latest".
+#  3. deploy-k3s      (push to main only, when repository variable DEPLOY_TO_K3S = true)
+#       runs on a self-hosted runner inside the Ubuntu VM and upgrades the Helm
+#       release on the real K3s cluster to the new images.
+#
+# Repository secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN,
+#                       K3S_DB_PASSWORD, K3S_ROOT_PASSWORD   (deploy-k3s only)
+# Repository variable:  DEPLOY_TO_K3S = true                  (deploy-k3s only)
+name: CI/CD - Kubernetes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-and-test:
+    name: Build images + test deploy on Kubernetes (kind)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: |
+          docker build -t campusfind-backend:ci  --build-arg APP_VERSION=ci-${GITHUB_SHA::7} ./backend
+          docker build -t campusfind-frontend:ci --build-arg APP_VERSION=ci-${GITHUB_SHA::7} ./frontend
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint the Helm chart
+        run: helm lint ./helm/campusfind --set secret.dbPassword=x --set secret.rootPassword=x
+
+      - name: Create a Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+
+      - name: Load the images into the cluster
+        run: |
+          kind load docker-image campusfind-backend:ci  --name ci
+          kind load docker-image campusfind-frontend:ci --name ci
+
+      - name: Deploy with Helm
+        run: |
+          helm upgrade --install cf ./helm/campusfind \
+            --namespace m2-project --create-namespace \
+            --set backend.image.repository=campusfind-backend  --set backend.image.tag=ci  --set backend.image.pullPolicy=Never \
+            --set frontend.image.repository=campusfind-frontend --set frontend.image.tag=ci --set frontend.image.pullPolicy=Never \
+            --set backend.replicas=2 --set frontend.replicas=2 \
+            --set ingress.enabled=false \
+            --set secret.dbPassword="ci-$RANDOM$RANDOM" --set secret.rootPassword="ci-$RANDOM$RANDOM" \
+            --wait --timeout 6m
+
+      - name: Show cluster state
+        if: always()
+        run: kubectl get all,configmap,secret,pvc -n m2-project
+
+      - name: Smoke test (API + website through the frontend Service)
+        run: |
+          kubectl port-forward svc/cf-campusfind-frontend 8080:80 -n m2-project &
+          sleep 5
+          curl -fsS http://localhost:8080/api/health ; echo
+          curl -fsS http://localhost:8080/api/info   ; echo
+          curl -fsS http://localhost:8080/api/items | head -c 300 ; echo
+          curl -fsS http://localhost:8080/ | grep -q "<div id=\"root\">" && echo "Website OK"
+
+      - name: Logs on failure
+        if: failure()
+        run: kubectl logs -n m2-project -l app.kubernetes.io/name=campusfind --all-containers --tail=50
+
+  publish:
+    name: Push images to Docker Hub
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-backend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-backend:latest
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-frontend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-frontend:latest
+
+  deploy-k3s:
+    name: Deploy to K3s (self-hosted runner in the VM)
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_TO_K3S == 'true'
+    runs-on: [self-hosted, k3s]
+    environment: k3s
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Helm upgrade on K3s
+        env:
+          DB_PASSWORD: ${{ secrets.K3S_DB_PASSWORD }}
+          ROOT_PASSWORD: ${{ secrets.K3S_ROOT_PASSWORD }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          helm upgrade --install campusfind ./helm/campusfind \
+            --namespace campusfind-helm --create-namespace \
+            --set frontend.image.repository=$DOCKERHUB_USERNAME/campusfind-frontend --set frontend.image.tag=$IMAGE_TAG \
+            --set backend.image.repository=$DOCKERHUB_USERNAME/campusfind-backend   --set backend.image.tag=$IMAGE_TAG \
+            --set secret.dbPassword="$DB_PASSWORD" --set secret.rootPassword="$ROOT_PASSWORD" \
+            --wait --timeout 6m
+          kubectl get pods -n campusfind-helm -o wide
+          helm history campusfind -n campusfind-helm
