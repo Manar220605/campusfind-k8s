@@ -21,7 +21,7 @@ const PORT = Number(process.env.PORT) || 5000;
 
 // Only start listening when run directly (keeps the app importable for tests).
 if (require.main === module) {
-  app.listen(PORT, async () => {
+  const server = app.listen(PORT, async () => {
     console.log(`CampusFind API listening on http://localhost:${PORT}`);
     try {
       await pool.query('SELECT 1');
@@ -31,6 +31,25 @@ if (require.main === module) {
       console.error('Check the DB_* values in backend/.env and that MySQL is running.');
     }
   });
+
+  // Graceful shutdown. Kubernetes (and "docker stop") send SIGTERM before
+  // removing a container. Node.js running as PID 1 ignores it by default, so the
+  // Pod would hang in "Terminating" until it is force-killed after 30 seconds.
+  // Here we stop accepting new connections, finish the requests in progress,
+  // close the MySQL pool and exit - scaling down and rolling updates take ~1 s.
+  const shutdown = (signal) => {
+    console.log(`${signal} received: shutting down gracefully...`);
+    server.close(async () => {
+      await pool.end().catch(() => {});
+      console.log('HTTP server and MySQL pool closed. Bye.');
+      process.exit(0);
+    });
+    server.closeIdleConnections();
+    // Safety net: never take longer than 10 seconds.
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 module.exports = app;
