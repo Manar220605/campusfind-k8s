@@ -1,0 +1,20 @@
+# ---------- Ingress: http://campusfind.local -> frontend Service ----------
+# No ingressClassName: the cluster's DEFAULT controller is used
+# (minikube "ingress" addon = NGINX, K3s = Traefik), so this file works on both.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: campusfind-ingress
+  namespace: m2-project
+spec:
+  rules:
+    - host: campusfind.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
