@@ -23,6 +23,14 @@ spec:
         runAsUser: 999
         runAsGroup: 999
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+        {{- if .Values.mysql.appArmorUnconfined }}
+        # Ubuntu 26.04 + K3s: the stacked default AppArmor profile makes MySQL's
+        # startup loop forever (see values.yaml).
+        appArmorProfile:
+          type: Unconfined
+        {{- end }}
       containers:
         - name: mysql
           image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
