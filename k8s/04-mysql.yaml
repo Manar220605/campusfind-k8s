@@ -28,6 +28,21 @@ spec:
     metadata:
       labels: { app: mysql, tier: database }
     spec:
+      securityContext:
+        # Run MySQL directly as the unprivileged "mysql" user (uid 999 in the image)
+        # instead of root.
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        # Filter system calls with the container runtime's default seccomp profile.
+        seccompProfile:
+          type: RuntimeDefault
+        # On Ubuntu 26.04 + K3s the default AppArmor profile is "stacked"
+        # (cri-containerd.apparmor.d//&unconfined) and MySQL's startup loops in
+        # the kernel forever. The same image starts in 10 s once this Pod is not
+        # confined by AppArmor. seccomp + non-root above keep it restricted.
+        appArmorProfile:
+          type: Unconfined
       containers:
         - name: mysql
           image: mysql:8.4
@@ -52,11 +67,14 @@ spec:
             exec:
               command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
             initialDelaySeconds: 15
-            periodSeconds: 5
-          livenessProbe:
-            tcpSocket: { port: 3306 }
-            initialDelaySeconds: 60
             periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:             # generous: the first start initialises the database
+            tcpSocket: { port: 3306 }
+            initialDelaySeconds: 180
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           resources:
             requests: { cpu: 100m, memory: 384Mi }
             limits: { cpu: "1", memory: 1Gi }

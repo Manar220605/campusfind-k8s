@@ -38,6 +38,9 @@ mysql:
     tag: "8.4"
   service:
     port: 3306
+  # true = run the MySQL Pod without AppArmor confinement. Needed on Ubuntu 26.04
+  # with K3s, where the stacked default profile makes MySQL hang at startup.
+  appArmorUnconfined: true
   persistence:
     size: 1Gi
     storageClass: ""       # empty = cluster default (minikube: standard, K3s: local-path)
