@@ -210,12 +210,21 @@ hostname (`campusfind-helm.local`), environment variables (`extraEnv`) and appli
 | Job | When | What it does |
 | --- | ---- | ------------ |
 | `build-and-test` | every push and PR | builds both images, `helm lint`, creates a **kind** Kubernetes cluster in the runner, deploys the chart, smoke-tests `/api/health`, `/api/info`, `/api/items` and the website |
-| `publish` | push to `main` | pushes `campusfind-frontend` / `campusfind-backend` to Docker Hub tagged with the commit SHA and `latest` |
-| `deploy-k3s` | push to `main` and variable `DEPLOY_TO_K3S=true` | runs on a **self-hosted runner in the K3s VM** and runs `helm upgrade` with the new SHA images |
+| `publish` | push to `main` | pushes `campusfind-frontend` / `campusfind-backend` to Docker Hub tagged `sha-<commit>` and `latest` |
+| `deploy-k3s` | push to `main` and variable `DEPLOY_TO_K3S=true` | runs on a **self-hosted runner inside the K3s VM**: `helm upgrade` of release `campusfind` (namespace `campusfind-helm`) to the new `sha-<commit>` images, then a smoke test through the Traefik Ingress |
+
+So merging a Pull Request into `main` builds, tests, publishes **and deploys to K3s** with no manual step:
+the status bar at http://campusfind-helm.local:8081 then shows `API vsha-<commit>`.
 
 Repository settings → Secrets and variables → Actions:
-`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` (Docker Hub access token, Read & Write),
-`K3S_DB_PASSWORD`, `K3S_ROOT_PASSWORD`, variable `DEPLOY_TO_K3S=true`.
+* secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` (Docker Hub personal access token, Read & Write)
+* secrets `K3S_DB_PASSWORD`, `K3S_ROOT_PASSWORD`: only used for the very first install. Upgrades keep the
+  release's existing passwords, which must match the data already on the MySQL volume.
+* variable `DEPLOY_TO_K3S=true`
+
+Self-hosted runner (inside the VM, as user `campus`): Settings → Actions → Runners → New self-hosted runner → Linux,
+then in `~/actions-runner`: `./config.sh --url https://github.com/<user>/campusfind-k8s --token <token> --labels k3s`
+and `sudo ./svc.sh install campus && sudo ./svc.sh start`.
 
 ## Security notes
 

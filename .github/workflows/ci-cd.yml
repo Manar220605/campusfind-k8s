@@ -4,14 +4,15 @@
 #       builds both images, starts a throw-away Kubernetes cluster (kind) inside
 #       the runner, installs the Helm chart and smoke-tests the API and website.
 #  2. publish         (push to main only)
-#       pushes the images to Docker Hub with two tags: the commit SHA and "latest".
+#       pushes the images to Docker Hub tagged "sha-<7 chars of the commit>" and "latest".
 #  3. deploy-k3s      (push to main only, when repository variable DEPLOY_TO_K3S = true)
-#       runs on a self-hosted runner inside the Ubuntu VM and upgrades the Helm
-#       release on the real K3s cluster to the new images.
+#       runs on a self-hosted runner inside the Ubuntu VirtualBox VM and runs
+#       "helm upgrade" on the real K3s cluster with the new images, then smoke-tests it.
 #
-# Repository secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN,
-#                       K3S_DB_PASSWORD, K3S_ROOT_PASSWORD   (deploy-k3s only)
-# Repository variable:  DEPLOY_TO_K3S = true                  (deploy-k3s only)
+# Repository secrets:   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+#                       K3S_DB_PASSWORD, K3S_ROOT_PASSWORD   (only for the very first install;
+#                                                             upgrades keep the release's passwords)
+# Repository variable:  DEPLOY_TO_K3S = true                  (turns on deploy-k3s)
 name: CI/CD - Kubernetes
 
 on:
@@ -23,9 +24,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  IMAGE_TAG: ${{ github.sha }}
 
 jobs:
   build-and-test:
@@ -88,8 +86,14 @@ jobs:
     needs: build-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Image tag from the commit
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v3
         with:
@@ -101,9 +105,9 @@ jobs:
         with:
           context: ./backend
           push: true
-          build-args: APP_VERSION=${{ github.sha }}
+          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-backend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-backend:${{ steps.tag.outputs.tag }}
             ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-backend:latest
 
       - name: Build and push frontend
@@ -111,9 +115,9 @@ jobs:
         with:
           context: ./frontend
           push: true
-          build-args: APP_VERSION=${{ github.sha }}
+          build-args: APP_VERSION=${{ steps.tag.outputs.tag }}
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-frontend:${{ env.IMAGE_TAG }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-frontend:${{ steps.tag.outputs.tag }}
             ${{ secrets.DOCKERHUB_USERNAME }}/campusfind-frontend:latest
 
   deploy-k3s:
@@ -122,20 +126,50 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_TO_K3S == 'true'
     runs-on: [self-hosted, k3s]
     environment: k3s
+    env:
+      KUBECONFIG: /home/campus/.kube/config
+      RELEASE: campusfind
+      NAMESPACE: campusfind-helm
+      IMAGE_TAG: ${{ needs.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cluster info
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          kubectl get nodes -o wide
+          helm version --short
+
       - name: Helm upgrade on K3s
         env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DB_PASSWORD: ${{ secrets.K3S_DB_PASSWORD }}
           ROOT_PASSWORD: ${{ secrets.K3S_ROOT_PASSWORD }}
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          helm upgrade --install campusfind ./helm/campusfind \
-            --namespace campusfind-helm --create-namespace \
-            --set frontend.image.repository=$DOCKERHUB_USERNAME/campusfind-frontend --set frontend.image.tag=$IMAGE_TAG \
-            --set backend.image.repository=$DOCKERHUB_USERNAME/campusfind-backend   --set backend.image.tag=$IMAGE_TAG \
-            --set secret.dbPassword="$DB_PASSWORD" --set secret.rootPassword="$ROOT_PASSWORD" \
-            --wait --timeout 6m
-          kubectl get pods -n campusfind-helm -o wide
-          helm history campusfind -n campusfind-helm
+          export PATH="$HOME/.local/bin:$PATH"
+          IMAGES="--set frontend.image.repository=$DOCKERHUB_USERNAME/campusfind-frontend --set frontend.image.tag=$IMAGE_TAG
+                  --set backend.image.repository=$DOCKERHUB_USERNAME/campusfind-backend --set backend.image.tag=$IMAGE_TAG"
+          if helm status "$RELEASE" -n "$NAMESPACE" >/dev/null 2>&1; then
+            # Upgrade: keep the release's existing values (including its passwords,
+            # which must match the MySQL data on the volume), change only the images.
+            helm upgrade "$RELEASE" ./helm/campusfind -n "$NAMESPACE" \
+              --reset-then-reuse-values $IMAGES --wait --timeout 15m
+          else
+            # First install: passwords come from the repository secrets.
+            helm install "$RELEASE" ./helm/campusfind -n "$NAMESPACE" --create-namespace \
+              --set secret.dbPassword="$DB_PASSWORD" --set secret.rootPassword="$ROOT_PASSWORD" \
+              $IMAGES --wait --timeout 15m
+          fi
+
+      - name: Show the result
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          helm history "$RELEASE" -n "$NAMESPACE" --max 5
+          kubectl get deploy,pods -n "$NAMESPACE" -o wide
+
+      - name: Smoke test through the Traefik Ingress
+        run: |
+          HOST=$(kubectl get ingress -n "$NAMESPACE" -o jsonpath='{.items[0].spec.rules[0].host}')
+          curl -fsS -H "Host: $HOST" http://127.0.0.1/api/health ; echo
+          curl -fsS -H "Host: $HOST" http://127.0.0.1/api/info ; echo
+          curl -fsS -H "Host: $HOST" http://127.0.0.1/api/info | grep -q "\"version\":\"$IMAGE_TAG\"" && echo "New version $IMAGE_TAG is live"
